@@ -66,14 +66,17 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Start disposable S3-compatible service
-        run: >-
-          docker run -d --name tessyl-minio
-          -p 9000:9000
-          -e MINIO_ROOT_USER=minioadmin
-          -e MINIO_ROOT_PASSWORD=minioadmin
-          minio/minio:RELEASE.2025-04-22T22-12-26Z
-          server /data --address :9000
-      - run: curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:9000/minio/health/ready
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        run: |
+          # Build RELEASE.2025-04-22T22-12-26Z since the Docker image was removed.
+          GOBIN="$RUNNER_TEMP" go install github.com/minio/minio@v0.0.0-20250422221226-0d7408fc9969
+          "$RUNNER_TEMP/minio" server --address 127.0.0.1:9000 "$RUNNER_TEMP/data" > "$RUNNER_TEMP/minio.log" 2>&1 &
+          curl --retry 30 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:9000/minio/health/ready || {
+            cat "$RUNNER_TEMP/minio.log"
+            exit 1
+          }
       - run: npm run test:hosted --workspace=@tessyl/storage
         env:
           TESSYL_STORAGE_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/tessyl_storage
